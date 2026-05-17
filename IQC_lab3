@@ -3,24 +3,37 @@ from qiskit_aer import Aer
 from qiskit.visualization import plot_histogram
 import numpy as np
 import matplotlib.pyplot as plt
+import random
 
-def oracle(n):
+def oracle(n, target):
+
     qc = QuantumCircuit(n)
+
+    for i, bit in enumerate(target):
+        if bit == '0':
+            qc.x(i)
 
     qc.h(n-1)
     qc.mcx(list(range(n-1)), n-1)
     qc.h(n-1)
 
-    O_s = qc.to_gate()
-    O_s.name = "O$_s$"
-    return O_s
+    for i, bit in enumerate(target):
+        if bit == '0':
+            qc.x(i)
+
+    O = qc.to_gate()
+    O.name = f"O({target})"
+
+    return O
 
 def diffusion(n):
     qc = QuantumCircuit(n)
     qc.h(range(n)) # Apply transformation |s> -> |00..0> (H-gates)
     qc.x(range(n)) # Apply transformation |00..0> -> |11..1> (X-gates)
 
-    oracle(n)
+    qc.h(n - 1)
+    qc.mcx(list(range(n - 1)), n - 1)
+    qc.h(n - 1)
 
     qc.x(range(n)) # Apply transformation |11..1> -> |00..0>
     qc.h(range(n)) # Apply transformation |00..0> -> |s>
@@ -29,26 +42,28 @@ def diffusion(n):
     U_s.name = "U$_s$"
     return U_s
 
+def grover(n, target):
 
-
-def grover(n):
     qc = QuantumCircuit(n, n)
 
     qc.h(range(n))
+
     r = int(np.floor(np.pi/4 * np.sqrt(2**n)))
 
     for _ in range(r):
-        qc.compose(oracle(n), inplace=True)
-        qc.compose(diffusion(n), inplace=True)
+
+        qc.append(oracle(n, target), range(n))
+        qc.append(diffusion(n), range(n))
 
     qc.measure(range(n), range(n))
+
     return qc
 
-qc = grover(3)
+qc = grover(4, "0101")
 
 backend = Aer.get_backend("qasm_simulator")
 tqc = transpile(qc, backend)
-result = backend.run(tqc, shots = 2).result()
+result = backend.run(tqc).result()
 counts = result.get_counts()
 
 shots2 = sum(counts.values())
@@ -58,34 +73,33 @@ probs = {
     for state, count in counts.items()
 }
 
-print(probs)
-plot_histogram(probs)
+print(counts)
+plot_histogram(counts)
 plt.show()
 
 
-import time
-
-#ns = []
-#times = []
+# import time
 #
-#backend = Aer.get_backend("qasm_simulator")
-
+# ns = []
+# times = []
+#
+# backend = Aer.get_backend("qasm_simulator")
 # for n in range(2, 20):
-#     start = time.perf_counter()
+#      start = time.perf_counter()
 #
-#     qc = grover(n)
-#     tqc = transpile(qc, backend)
+#      qc = grover(n)
+#      tqc = transpile(qc, backend)
 #
-#     result = backend.run(tqc, shots=1024).result()
+#      result = backend.run(tqc, shots=1024).result()
 #
-#     end = time.perf_counter()
+#      end = time.perf_counter()
 #
-#     elapsed = end - start
+#      elapsed = end - start
 #
-#     ns.append(n)
-#     times.append(elapsed)
+#      ns.append(n)
+#      times.append(elapsed)
 #
-#     print(f"n = {n}, time = {elapsed:.6f} sec")
+#      print(f"n = {n}, time = {elapsed:.6f} sec")
 #
 # plt.figure(figsize=(8,5))
 #
@@ -98,57 +112,134 @@ import time
 # plt.grid(True)
 #
 # plt.show()
-#
+
 
 #Multiple solutions
 
 def oracle_many(n, marked_states):
+     qc = QuantumCircuit(n)
 
-    qc = QuantumCircuit(n)
+     for state in marked_states:
 
-    for state in marked_states:
-
-        # apply X on 0-bits
-        for i, bit in enumerate(state):
+         for i, bit in enumerate(state):
             if bit == '0':
                 qc.x(i)
 
-        # multi-controlled Z
-        qc.h(n-1)
-        qc.mcx(list(range(n-1)), n-1)
-        qc.h(n-1)
+         qc.h(n-1)
+         qc.mcx(list(range(n-1)), n-1)
+         qc.h(n-1)
 
-        # undo X gates
-        for i, bit in enumerate(state):
+         for i, bit in enumerate(state):
             if bit == '0':
                 qc.x(i)
 
-    return qc
+     O = qc.to_gate()
+     O.name = "O_many"
+     return O
 
 def grover_many(n, marked_states):
+     qc = QuantumCircuit(n, n)
 
-    qc = QuantumCircuit(n, n)
+     qc.h(range(n))
+     N = 2**n
+     k = len(marked_states)
+     r = int(np.floor((np.pi/4) * np.sqrt(N/k)))
 
-    qc.h(range(n))
-    N = 2**n
-    k = len(marked_states)
-    r = int(np.floor((np.pi/4) * np.sqrt(N/k)))
+     for _ in range(r):
+         qc.append(oracle_many(n, marked_states), range(n))
+         qc.append(diffusion(n), range(n))
+         qc.measure(range(n), range(n))
 
-    for _ in range(r):
-        qc.compose(oracle_many(n, marked_states), inplace=True)
-        qc.compose(diffusion(n), inplace=True)
+     return qc
 
-    qc.measure(range(n), range(n))
+marked = ["10101010", "01010101"]
+qc = grover_many(8, marked)
 
-    return qc
+backend_many = Aer.get_backend("qasm_simulator")
+tqc = transpile(qc, backend_many)
+result = backend_many.run(tqc).result()
+counts = result.get_counts()
+print(counts)
+plot_histogram(counts)
+plt.show()
 
-# marked = ["10111", "11001"]
-# qc = grover_many(5, marked)
-#
-# backend_many = Aer.get_backend("qasm_simulator")
-# tqc = transpile(qc, backend_many)
-# result = backend_many.run(tqc, shots=2048).result()
-# counts = result.get_counts()
-# print(counts)
-# plot_histogram(counts)
-# plt.show()
+def random_targets(n, k):
+    states = set()
+
+    while len(states) < k:
+        s = ''.join(
+            random.choice('01')
+            for _ in range(n)
+        )
+        states.add(s)
+
+    return list(states)
+
+import time
+
+def benchmark_grover_k(k, n_min=2, n_max=12, shots=1024):
+
+    backend = Aer.get_backend("qasm_simulator")
+
+    ns = []
+    times = []
+
+    for n in range(n_min, n_max + 1):
+
+        if k >= 2**n:
+            break
+
+        marked_states = random_targets(n, k)
+        qc = grover_many(n, marked_states)
+        tqc = transpile(qc, backend)
+
+        start = time.perf_counter()
+
+        result = backend.run(
+            tqc,
+            shots=shots
+        ).result()
+
+        end = time.perf_counter()
+
+        elapsed = end - start
+
+        ns.append(n)
+        times.append(elapsed)
+
+        print(
+            f"n={n}, "
+            f"k={k}, "
+            f"time={elapsed:.6f} sec"
+        )
+
+    return ns, times
+
+def plot_benchmark(ns, times, k):
+
+    plt.figure(figsize=(8,5))
+
+    plt.plot(
+        ns,
+        times,
+        marker='o'
+    )
+
+    plt.xlabel("Number of qubits n")
+    plt.ylabel("Execution time (seconds)")
+
+    plt.title(
+        f"Grover runtime vs qubits (k={k} targets)"
+    )
+
+    plt.grid(True)
+
+    plt.show()
+
+ns, times = benchmark_grover_k(
+    k=2,
+    n_min=2,
+    n_max=10
+)
+
+plot_benchmark(ns, times, k=8)
